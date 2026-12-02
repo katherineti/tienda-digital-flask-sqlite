@@ -1,15 +1,27 @@
+import os
+from decimal import Decimal, InvalidOperation
 from flask import Flask, render_template, request, redirect, url_for, flash
 from flask_sqlalchemy import SQLAlchemy
-from decimal import Decimal, InvalidOperation
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user
 from werkzeug.security import check_password_hash
+from flask.cli import with_appcontext
+import click
+from dotenv import load_dotenv
+
+# 1. Primero carga las variables desde .env (si el archivo existe)
+load_dotenv()
 
 app = Flask(__name__)
 
 # Application configuration
-app.config['SECRET_KEY'] = 'my-secret-key'
+# Configuración desde variables de entorno con valores seguros por defecto en local
+is_production = os.environ.get('RENDER') == 'true' or os.environ.get('FLASK_ENV') == 'production'
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev-secret-key-change-in-prod')
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///products.db'
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = is_production
 
 # Initialize database
 db = SQLAlchemy(app)
@@ -20,7 +32,6 @@ login_manager.init_app(app)
 login_manager.login_view = 'login'
 login_manager.login_message = 'Please log in to manage the store.'
 login_manager.login_message_category = 'warning'
-
 
 # Database models
 class Product(db.Model):
@@ -43,6 +54,20 @@ class User(UserMixin, db.Model):
 def load_user(user_id):
     return db.session.get(User, int(user_id))
 
+# --------------------------------
+# DATABASE INITIALIZATION (CLI & AUTO)
+# --------------------------------
+@app.cli.command('init-db')
+def init_db_command():
+    """Crea las tablas de la base de datos de forma explícita."""
+    db.create_all()
+    click.echo('Database tables initialized.')
+
+
+# Solo crear automáticamente si estás en desarrollo local o lo habilitas explícitamente
+if os.environ.get('AUTO_CREATE_DB', 'true').lower() == 'true' and os.environ.get('RENDER') != 'true':
+    with app.app_context():
+        db.create_all()
 
 # --------------------------------
 # VALIDATE PRODUCT FORM
@@ -170,6 +195,7 @@ def delete_product(id):
 
 
 if __name__ == '__main__':
-    with app.app_context():
-        db.create_all()
-    app.run(debug=True)
+    is_debug = os.environ.get('FLASK_DEBUG', 'false').lower() == 'true'
+    host = os.environ.get('HOST', '127.0.0.1')
+    port = int(os.environ.get('PORT', 5000))
+    app.run(host=host, port=port, debug=is_debug)

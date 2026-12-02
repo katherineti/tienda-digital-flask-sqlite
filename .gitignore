@@ -1,5 +1,6 @@
 __pycache__/
 *.py[cod]
 .venv/
+.env
 app_copy.py
 README_PERSONAL.md
